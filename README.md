@@ -68,6 +68,7 @@ cargo run
 ```
 ✅ CEX Demo completed successfully - ALL AUDIT CHECKS PASSED
 📊 Audit summary:
+  Replica Consistency: ✅ PASS
   Trade Reconciliation: ✅ PASS
   Asset Conservation: ✅ PASS
   Book Consistency: ✅ PASS
@@ -102,6 +103,11 @@ maker_btc = 1000000000000    # 10,000.0000 BTC per maker
 maker_usdt = 10000000000000  # 100,000,000.00 USDT per maker
 taker_btc = 100000000000     # 1,000.0000 BTC per taker
 taker_usdt = 1000000000000   # 10,000,000.00 USDT per taker
+
+[service_replicas]
+matching = 3        # Matching engines in active-active mode
+ledger = 3          # Ledger processors (idempotent, seq deduped)
+market_data = 3     # Market data relays generating identical snapshots
 ```
 
 ## Generated Logs
@@ -109,11 +115,13 @@ taker_usdt = 1000000000000   # 10,000,000.00 USDT per taker
 The system produces structured JSON logs for analysis:
 
 - **`api.jsonl`**: All commands sent by the API service
-- **`matching.jsonl`**: Matching engine events (trades, book updates, etc.)
-- **`ledger.jsonl`**: Balance and position updates
-- **`market_data.jsonl`**: L2 snapshots and trade feed
+- **`matching.replicaXX.jsonl`**: Matching engine events (trades, book updates, etc.)
+- **`ledger.replicaXX.jsonl`**: Balance and position updates
+- **`market_data.replicaXX.jsonl`**: L2 snapshots and trade feed
 - **`audit.txt`**: Human-readable audit report
 - **`audit.json`**: Machine-readable audit results
+
+Replica streams are deduplicated on `(role, event type, seq)` before they hit the bus; identical files confirm healthy redundancy. Audit checks fail if any replica diverges.
 
 ## Testing and Validation
 

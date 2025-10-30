@@ -5,6 +5,7 @@ use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 use std::fs::OpenOptions;
 use std::io::{BufWriter, Write};
+use std::path::Path;
 use tracing::{debug, info, warn};
 
 pub struct LedgerService {
@@ -19,13 +20,18 @@ pub struct LedgerService {
 }
 
 impl LedgerService {
-    pub fn new(receiver: EventReceiver, publisher: EventPublisher, config: Config) -> Self {
+    pub fn new(
+        receiver: EventReceiver,
+        publisher: EventPublisher,
+        config: Config,
+        log_path: impl AsRef<Path>,
+    ) -> Self {
         let file = OpenOptions::new()
             .create(true)
             .write(true)
             .truncate(true)
-            .open("logs/ledger.jsonl")
-            .expect("Failed to create ledger.jsonl");
+            .open(log_path)
+            .expect("Failed to create ledger log file");
 
         let mut service = Self {
             receiver,

@@ -27,3 +27,8 @@ taker_usdt = 1000000000000  # 10,000,000.00 USDT per taker
 
 [logging]
 level = "info"
+
+[service_replicas]
+matching = 3
+ledger = 3
+market_data = 3

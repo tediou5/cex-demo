@@ -10,6 +10,8 @@ pub struct Config {
     pub test: TestConfig,
     pub accounts: AccountsConfig,
     pub logging: LoggingConfig,
+    #[serde(default)]
+    pub service_replicas: ServiceReplicaConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +59,14 @@ pub struct InitialBalanceConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoggingConfig {
     pub level: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ServiceReplicaConfig {
+    pub matching: usize,
+    pub ledger: usize,
+    pub market_data: usize,
 }
 
 impl Config {
@@ -110,6 +120,17 @@ impl Config {
         }
         if self.accounts.initial_balance.taker_usdt == 0 {
             anyhow::bail!("Taker USDT balance must be greater than 0");
+        }
+
+        // Validate service replicas
+        if self.service_replicas.matching == 0 {
+            anyhow::bail!("Matching engine replicas must be greater than 0");
+        }
+        if self.service_replicas.ledger == 0 {
+            anyhow::bail!("Ledger replicas must be greater than 0");
+        }
+        if self.service_replicas.market_data == 0 {
+            anyhow::bail!("Market data replicas must be greater than 0");
         }
 
         Ok(())
@@ -189,6 +210,17 @@ impl Default for Config {
             logging: LoggingConfig {
                 level: "info".to_string(),
             },
+            service_replicas: ServiceReplicaConfig::default(),
+        }
+    }
+}
+
+impl Default for ServiceReplicaConfig {
+    fn default() -> Self {
+        Self {
+            matching: 1,
+            ledger: 1,
+            market_data: 1,
         }
     }
 }

@@ -141,40 +141,50 @@ async fn spawn_services(
 ) -> Result<Vec<(String, JoinHandle<Result<()>>)>> {
     let mut handles = Vec::new();
 
-    // Spawn Matching Engine
-    {
+    let matching_replicas = config.service_replicas.matching;
+    let ledger_replicas = config.service_replicas.ledger;
+    let market_data_replicas = config.service_replicas.market_data;
+
+    // Spawn Matching Engine replicas
+    for idx in 0..matching_replicas {
         let receiver = bus.subscribe("ME");
         let publisher = bus.publisher();
         let config = config.clone();
+        let log_path = format!("logs/matching.replica{:02}.jsonl", idx + 1);
+        let name = format!("MatchingEngine-{}", idx + 1);
         let handle = tokio::spawn(async move {
-            let mut engine = MatchingEngine::new(receiver, publisher, config);
+            let mut engine = MatchingEngine::new(receiver, publisher, config, log_path);
             engine.run().await
         });
-        handles.push(("MatchingEngine".to_string(), handle));
+        handles.push((name, handle));
     }
 
-    // Spawn Ledger Service
-    {
+    // Spawn Ledger Service replicas
+    for idx in 0..ledger_replicas {
         let receiver = bus.subscribe("LED");
         let publisher = bus.publisher();
         let config = config.clone();
+        let log_path = format!("logs/ledger.replica{:02}.jsonl", idx + 1);
+        let name = format!("LedgerService-{}", idx + 1);
         let handle = tokio::spawn(async move {
-            let mut ledger = LedgerService::new(receiver, publisher, config);
+            let mut ledger = LedgerService::new(receiver, publisher, config, log_path);
             ledger.run().await
         });
-        handles.push(("LedgerService".to_string(), handle));
+        handles.push((name, handle));
     }
 
-    // Spawn Market Data Service
-    {
+    // Spawn Market Data Service replicas
+    for idx in 0..market_data_replicas {
         let receiver = bus.subscribe("MD");
         let publisher = bus.publisher();
         let config = config.clone();
+        let log_path = format!("logs/market_data.replica{:02}.jsonl", idx + 1);
+        let name = format!("MarketDataService-{}", idx + 1);
         let handle = tokio::spawn(async move {
-            let mut market_data = MarketDataService::new(receiver, publisher, config);
+            let mut market_data = MarketDataService::new(receiver, publisher, config, log_path);
             market_data.run().await
         });
-        handles.push(("MarketDataService".to_string(), handle));
+        handles.push((name, handle));
     }
 
     // Spawn API Service (should start last to ensure others are ready)

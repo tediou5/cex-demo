@@ -1,10 +1,15 @@
-use crate::types::EventEnvelope;
+use crate::types::{DedupInfo, EventEnvelope};
 use anyhow::Result;
+use std::collections::hash_map::Entry;
+use std::collections::HashMap;
+use std::sync::Arc;
 use tokio::sync::broadcast;
+use tokio::sync::Mutex;
 use tracing::error;
 
 pub struct EventBus {
     sender: broadcast::Sender<EventEnvelope>,
+    dedup_state: Arc<Mutex<DedupState>>,
 }
 
 pub struct EventReceiver {
@@ -14,17 +19,26 @@ pub struct EventReceiver {
 
 pub struct EventPublisher {
     sender: broadcast::Sender<EventEnvelope>,
+    dedup_state: Arc<Mutex<DedupState>>,
+}
+
+struct DedupState {
+    last_seen: HashMap<(String, &'static str), u64>,
 }
 
 impl EventBus {
     pub fn new(capacity: usize) -> Self {
         let (sender, _) = broadcast::channel(capacity);
-        Self { sender }
+        Self {
+            sender,
+            dedup_state: Arc::new(Mutex::new(DedupState::new())),
+        }
     }
 
     pub fn publisher(&self) -> EventPublisher {
         EventPublisher {
             sender: self.sender.clone(),
+            dedup_state: self.dedup_state.clone(),
         }
     }
 
@@ -38,6 +52,15 @@ impl EventBus {
 
 impl EventPublisher {
     pub async fn publish(&self, envelope: EventEnvelope) -> Result<()> {
+        if let Some(info) = envelope.event.dedup_info() {
+            if envelope.source != "API" {
+                let mut dedup = self.dedup_state.lock().await;
+                if !dedup.observe(&envelope.source, info) {
+                    return Ok(());
+                }
+            }
+        }
+
         match self.sender.send(envelope) {
             Ok(_) => Ok(()),
             Err(broadcast::error::SendError(_)) => {
@@ -72,11 +95,34 @@ impl EventReceiver {
     pub async fn recv_filtered(&mut self) -> Result<EventEnvelope> {
         loop {
             let envelope = self.recv().await?;
-            // Don't process events from our own service
             if envelope.source != self.service_name {
                 return Ok(envelope);
             }
-            // Skip our own events and continue receiving
+        }
+    }
+}
+
+impl DedupState {
+    fn new() -> Self {
+        Self {
+            last_seen: HashMap::new(),
+        }
+    }
+
+    fn observe(&mut self, source: &str, info: DedupInfo) -> bool {
+        let key = (source.to_string(), info.variant);
+        match self.last_seen.entry(key) {
+            Entry::Occupied(mut entry) => {
+                if info.seq <= *entry.get() {
+                    return false;
+                }
+                entry.insert(info.seq);
+                true
+            }
+            Entry::Vacant(entry) => {
+                entry.insert(info.seq);
+                true
+            }
         }
     }
 }
