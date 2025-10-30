@@ -20,7 +20,7 @@ pub struct Level {
 pub struct Seq(pub u64); // Monotonic sequence number
 
 // Commands (API -> Bus)
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct NewOrder {
     pub order_id: String,   // UUID string
     pub account_id: String, // taker_i
@@ -31,7 +31,7 @@ pub struct NewOrder {
     pub ts: u64,                // Monotonic simulated timestamp
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AddLiquidity {
     pub order_id: String,
     pub account_id: String, // maker_i
@@ -42,11 +42,11 @@ pub struct AddLiquidity {
     pub ts: u64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct EndOfStream;
 
 // Matching Engine Events
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OrderAccepted {
     pub order_id: String,
     pub is_neworder: bool, // true: NewOrder; false: AddLiquidity
@@ -56,7 +56,7 @@ pub struct OrderAccepted {
     pub seq_me: Seq,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Trade {
     pub trade_id: String, // Hash of (seq_me, taker_id, maker_id, price, qty)
     pub symbol: String,
@@ -71,7 +71,7 @@ pub struct Trade {
     pub seq_me: Seq,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OrderPartiallyFilled {
     pub order_id: String,
     pub filled: Qty,
@@ -80,14 +80,14 @@ pub struct OrderPartiallyFilled {
     pub seq_me: Seq,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OrderFilled {
     pub order_id: String,
     pub ts: u64,
     pub seq_me: Seq,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OrderRested {
     pub order_id: String,
     pub price: Price,
@@ -97,7 +97,7 @@ pub struct OrderRested {
     pub seq_me: Seq,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BookDelta {
     pub symbol: String,
     pub side: Side,
@@ -107,7 +107,7 @@ pub struct BookDelta {
     pub seq_me: Seq,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BookSnapshot {
     pub symbol: String,
     pub bids: Vec<Level>, // Sorted by price descending
@@ -117,7 +117,7 @@ pub struct BookSnapshot {
 }
 
 // Ledger Events
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BalanceUpdated {
     pub account_id: String,
     pub asset: String, // "BTC" | "USDT"
@@ -127,7 +127,7 @@ pub struct BalanceUpdated {
     pub seq_led: Seq,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PositionUpdated {
     // For spot: optional; kept for structure alignment
     pub account_id: String,
@@ -139,10 +139,10 @@ pub struct PositionUpdated {
 }
 
 // Market Data Events
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MdTrade(pub Trade); // Copy of Trade
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MdL2Snapshot {
     // Every 100 NewOrders + final
     pub symbol: String,
@@ -153,7 +153,7 @@ pub struct MdL2Snapshot {
 }
 
 // Event Union
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Event {
     // Commands
     CommandNewOrder(NewOrder),
@@ -178,8 +178,68 @@ pub enum Event {
     MdL2Snapshot(MdL2Snapshot),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct DedupInfo {
+    pub variant: &'static str,
+    pub seq: u64,
+}
+
+impl Event {
+    pub fn dedup_info(&self) -> Option<DedupInfo> {
+        match self {
+            Event::OrderAccepted(ev) => Some(DedupInfo {
+                variant: "OrderAccepted",
+                seq: ev.seq_me.value(),
+            }),
+            Event::Trade(ev) => Some(DedupInfo {
+                variant: "Trade",
+                seq: ev.seq_me.value(),
+            }),
+            Event::OrderPartiallyFilled(ev) => Some(DedupInfo {
+                variant: "OrderPartiallyFilled",
+                seq: ev.seq_me.value(),
+            }),
+            Event::OrderFilled(ev) => Some(DedupInfo {
+                variant: "OrderFilled",
+                seq: ev.seq_me.value(),
+            }),
+            Event::OrderRested(ev) => Some(DedupInfo {
+                variant: "OrderRested",
+                seq: ev.seq_me.value(),
+            }),
+            Event::BookDelta(ev) => Some(DedupInfo {
+                variant: "BookDelta",
+                seq: ev.seq_me.value(),
+            }),
+            Event::BookSnapshot(ev) => Some(DedupInfo {
+                variant: "BookSnapshot",
+                seq: ev.seq_me.value(),
+            }),
+            Event::BalanceUpdated(ev) => Some(DedupInfo {
+                variant: "BalanceUpdated",
+                seq: ev.seq_led.value(),
+            }),
+            Event::PositionUpdated(ev) => Some(DedupInfo {
+                variant: "PositionUpdated",
+                seq: ev.seq_led.value(),
+            }),
+            Event::MdTrade(md_trade) => Some(DedupInfo {
+                variant: "MdTrade",
+                seq: md_trade.0.seq_me.value(),
+            }),
+            Event::MdL2Snapshot(ev) => Some(DedupInfo {
+                variant: "MdL2Snapshot",
+                seq: ev.seq_md.value(),
+            }),
+            Event::CommandNewOrder(_)
+            | Event::CommandAddLiquidity(_)
+            | Event::CommandEndOfStream(_) => None,
+        }
+    }
+}
+
 // Event envelope with source identification
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct EventEnvelope {
     pub source: String, // "API" | "ME" | "LED" | "MD"
     pub event: Event,
@@ -233,6 +293,7 @@ impl Trade {
 // Audit result structure for clean output
 #[derive(Debug, Serialize, Deserialize)]
 pub struct AuditResult {
+    pub replica_consistency_passed: bool,
     pub trade_reconciliation_passed: bool,
     pub asset_conservation_passed: bool,
     pub book_consistency_passed: bool,
@@ -246,7 +307,8 @@ pub struct AuditResult {
 
 impl AuditResult {
     pub fn all_passed(&self) -> bool {
-        self.trade_reconciliation_passed
+        self.replica_consistency_passed
+            && self.trade_reconciliation_passed
             && self.asset_conservation_passed
             && self.book_consistency_passed
             && self.sequence_integrity_passed
@@ -255,6 +317,14 @@ impl AuditResult {
     }
 
     pub fn print_summary(&self) {
+        println!(
+            "  Replica Consistency: {}",
+            if self.replica_consistency_passed {
+                "✅ PASS"
+            } else {
+                "❌ FAIL"
+            }
+        );
         println!(
             "  Trade Reconciliation: {}",
             if self.trade_reconciliation_passed {

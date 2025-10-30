@@ -5,6 +5,7 @@ use anyhow::Result;
 use std::collections::{BTreeMap, VecDeque};
 use std::fs::OpenOptions;
 use std::io::{BufWriter, Write};
+use std::path::Path;
 use tracing::{debug, info};
 
 #[derive(Debug, Clone)]
@@ -31,13 +32,18 @@ pub struct MatchingEngine {
 }
 
 impl MatchingEngine {
-    pub fn new(receiver: EventReceiver, publisher: EventPublisher, config: Config) -> Self {
+    pub fn new(
+        receiver: EventReceiver,
+        publisher: EventPublisher,
+        config: Config,
+        log_path: impl AsRef<Path>,
+    ) -> Self {
         let file = OpenOptions::new()
             .create(true)
             .write(true)
             .truncate(true)
-            .open("logs/matching.jsonl")
-            .expect("Failed to create matching.jsonl");
+            .open(log_path)
+            .expect("Failed to create matching log file");
 
         Self {
             receiver,

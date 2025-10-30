@@ -4,8 +4,9 @@ use crate::types::*;
 use anyhow::Result;
 use serde_json;
 use std::collections::{BTreeMap, HashMap};
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
 use tracing::{debug, info, warn};
 
 pub struct Auditor {
@@ -59,19 +60,43 @@ impl Auditor {
     pub async fn run_audit(&self) -> Result<AuditResult> {
         info!("Starting comprehensive audit with detailed verification");
 
-        // Read all log files
-        let matching_events = self.read_matching_log()?;
-        let ledger_events = self.read_ledger_log()?;
-        let market_data_events = self.read_market_data_log()?;
+        // Read all log files across replicas
+        let matching_logs = self.read_replica_logs("matching")?;
+        let ledger_logs = self.read_replica_logs("ledger")?;
+        let market_data_logs = self.read_replica_logs("market_data")?;
 
         info!(
-            "Loaded events: matching={}, ledger={}, market_data={}",
+            "Loaded replica counts: matching={}, ledger={}, market_data={}",
+            matching_logs.len(),
+            ledger_logs.len(),
+            market_data_logs.len()
+        );
+
+        let mut audit_errors = Vec::new();
+
+        let matching_replica_consistent =
+            self.verify_replica_consistency("MatchingEngine", &matching_logs, &mut audit_errors);
+        let ledger_replica_consistent =
+            self.verify_replica_consistency("LedgerService", &ledger_logs, &mut audit_errors);
+        let market_replica_consistent = self.verify_replica_consistency(
+            "MarketDataService",
+            &market_data_logs,
+            &mut audit_errors,
+        );
+
+        let replica_consistency_passed =
+            matching_replica_consistent && ledger_replica_consistent && market_replica_consistent;
+
+        let matching_events = matching_logs[0].1.clone();
+        let ledger_events = ledger_logs[0].1.clone();
+        let market_data_events = market_data_logs[0].1.clone();
+
+        info!(
+            "Loaded events from primary replicas: matching={}, ledger={}, market_data={}",
             matching_events.len(),
             ledger_events.len(),
             market_data_events.len()
         );
-
-        let mut audit_errors = Vec::new();
 
         // Perform detailed verification checks
         let trade_reconciliation_passed = self
@@ -120,6 +145,7 @@ impl Auditor {
             .count();
 
         let audit_result = AuditResult {
+            replica_consistency_passed,
             trade_reconciliation_passed,
             asset_conservation_passed,
             book_consistency_passed,
@@ -148,20 +174,55 @@ impl Auditor {
         Ok(audit_result)
     }
 
-    fn read_matching_log(&self) -> Result<Vec<EventEnvelope>> {
-        self.read_jsonl_file("logs/matching.jsonl")
+    fn read_replica_logs(&self, prefix: &str) -> Result<Vec<(String, Vec<EventEnvelope>)>> {
+        let logs_dir = Path::new("logs");
+        let mut replica_paths: Vec<(String, PathBuf)> = Vec::new();
+        let mut legacy_paths: Vec<(String, PathBuf)> = Vec::new();
+
+        for entry in fs::read_dir(logs_dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+
+            let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+
+            if file_name.starts_with(prefix) && file_name.ends_with(".jsonl") {
+                if file_name.contains(".replica") {
+                    replica_paths.push((file_name.to_string(), path));
+                } else {
+                    legacy_paths.push((file_name.to_string(), path));
+                }
+            }
+        }
+
+        let mut paths = if !replica_paths.is_empty() {
+            replica_paths
+        } else {
+            legacy_paths
+        };
+
+        if paths.is_empty() {
+            anyhow::bail!("No log files found for prefix '{}'", prefix);
+        }
+
+        paths.sort_by(|a, b| a.0.cmp(&b.0));
+
+        let mut logs = Vec::with_capacity(paths.len());
+        for (name, path) in paths {
+            let events = self.read_jsonl_file(&path)?;
+            logs.push((name, events));
+        }
+
+        Ok(logs)
     }
 
-    fn read_ledger_log(&self) -> Result<Vec<EventEnvelope>> {
-        self.read_jsonl_file("logs/ledger.jsonl")
-    }
-
-    fn read_market_data_log(&self) -> Result<Vec<EventEnvelope>> {
-        self.read_jsonl_file("logs/market_data.jsonl")
-    }
-
-    fn read_jsonl_file(&self, path: &str) -> Result<Vec<EventEnvelope>> {
-        let file = File::open(path)?;
+    fn read_jsonl_file<P: AsRef<Path>>(&self, path: P) -> Result<Vec<EventEnvelope>> {
+        let path_ref = path.as_ref();
+        let file = File::open(path_ref)?;
         let reader = BufReader::new(file);
         let mut events = Vec::new();
 
@@ -174,12 +235,70 @@ impl Auditor {
             match serde_json::from_str::<EventEnvelope>(&line) {
                 Ok(envelope) => events.push(envelope),
                 Err(e) => {
-                    warn!("Failed to parse line {} in {}: {}", line_no + 1, path, e);
+                    warn!(
+                        "Failed to parse line {} in {}: {}",
+                        line_no + 1,
+                        path_ref.display(),
+                        e
+                    );
                 }
             }
         }
 
         Ok(events)
+    }
+
+    fn verify_replica_consistency(
+        &self,
+        service_label: &str,
+        logs: &[(String, Vec<EventEnvelope>)],
+        errors: &mut Vec<AuditError>,
+    ) -> bool {
+        if logs.len() <= 1 {
+            info!(
+                "{} replica consistency: PASS ({} replica)",
+                service_label,
+                logs.len()
+            );
+            return true;
+        }
+
+        let (primary_name, primary_events) = &logs[0];
+        let mut consistent = true;
+
+        for (name, events) in logs.iter().skip(1) {
+            if events != primary_events {
+                consistent = false;
+                let detail = format!(
+                    "{} replica {} diverged from {}",
+                    service_label, name, primary_name
+                );
+                let actual = if events.len() != primary_events.len() {
+                    format!(
+                        "Expected {} events, got {}",
+                        primary_events.len(),
+                        events.len()
+                    )
+                } else {
+                    "Event payload mismatch across replicas".to_string()
+                };
+                errors.push(AuditError::new(
+                    "Replica Consistency",
+                    &detail,
+                    "Identical event stream across replicas",
+                    &actual,
+                ));
+            }
+        }
+
+        info!(
+            "{} replica consistency: {} ({} replicas)",
+            service_label,
+            if consistent { "PASS" } else { "FAIL" },
+            logs.len()
+        );
+
+        consistent
     }
 
     async fn verify_trade_reconciliation(
@@ -1062,6 +1181,15 @@ impl Auditor {
 
         writeln!(file, "Test Results Summary:")?;
         writeln!(file, "====================")?;
+        writeln!(
+            file,
+            "  Replica Consistency: {}",
+            if result.replica_consistency_passed {
+                "✅ PASS"
+            } else {
+                "❌ FAIL"
+            }
+        )?;
         writeln!(
             file,
             "  Trade Reconciliation: {}",

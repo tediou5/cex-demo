@@ -5,6 +5,7 @@ use anyhow::Result;
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
 use std::io::{BufWriter, Write};
+use std::path::Path;
 use tracing::{debug, info};
 
 #[derive(Debug, Default)]
@@ -25,13 +26,18 @@ pub struct MarketDataService {
 }
 
 impl MarketDataService {
-    pub fn new(receiver: EventReceiver, publisher: EventPublisher, config: Config) -> Self {
+    pub fn new(
+        receiver: EventReceiver,
+        publisher: EventPublisher,
+        config: Config,
+        log_path: impl AsRef<Path>,
+    ) -> Self {
         let file = OpenOptions::new()
             .create(true)
             .write(true)
             .truncate(true)
-            .open("logs/market_data.jsonl")
-            .expect("Failed to create market_data.jsonl");
+            .open(log_path)
+            .expect("Failed to create market data log file");
 
         Self {
             receiver,
