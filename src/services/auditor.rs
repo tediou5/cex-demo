@@ -854,7 +854,7 @@ impl Auditor {
             .filter(|e| matches!(e.event, Event::MdL2Snapshot(_)))
             .count();
 
-        let expected_snapshots = neworder_count.div_ceil(100) + 1;
+        let expected_snapshots = (neworder_count / 100) + 1;
 
         if snapshot_count != expected_snapshots {
             errors.push(AuditError::new(
@@ -892,7 +892,7 @@ impl Auditor {
         }
 
         info!(
-            "Reproducibility: {} ({} NewOrders -> {} snapshots, expected {})",
+            "Reproducibility: {} ({} NewOrders -> {} total snapshots, expected {} including final snapshot)",
             if passed { "PASS" } else { "FAIL" },
             neworder_count,
             snapshot_count,
