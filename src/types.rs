@@ -306,14 +306,27 @@ pub struct AuditResult {
 }
 
 impl AuditResult {
-    pub fn all_passed(&self) -> bool {
-        self.replica_consistency_passed
+    pub fn all_passed(self) -> anyhow::Result<()> {
+        self.print_summary();
+        if self.replica_consistency_passed
             && self.trade_reconciliation_passed
             && self.asset_conservation_passed
             && self.book_consistency_passed
             && self.sequence_integrity_passed
             && self.balance_validation_passed
             && self.reproducibility_passed
+        {
+            println!("✅ CEX Demo completed successfully - ALL AUDIT CHECKS PASSED");
+            println!("📊 Audit summary:");
+            Ok(())
+        } else {
+            println!(
+                "❌ CEX Demo completed but AUDIT CHECKS FAILED\n
+                📊 Audit summary:\n
+                Check logs/audit.txt for detailed audit results"
+            );
+            Err(anyhow::anyhow!("Audit checks failed"))
+        }
     }
 
     pub fn print_summary(&self) {
