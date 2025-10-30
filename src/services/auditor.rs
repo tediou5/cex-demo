@@ -836,6 +836,8 @@ impl Auditor {
     ) -> Result<bool> {
         info!("Verifying detailed reproducibility");
 
+        let mut passed = true;
+
         let neworder_count = matching_events
             .iter()
             .filter(|e| {
@@ -861,6 +863,7 @@ impl Auditor {
                 &expected_snapshots.to_string(),
                 &snapshot_count.to_string(),
             ));
+            passed = false;
         }
 
         // Verify snapshot timing
@@ -884,10 +887,9 @@ impl Auditor {
                     &expected_seq.to_string(),
                     &snapshot.seq_md.value().to_string(),
                 ));
+                passed = false;
             }
         }
-
-        let passed = snapshot_count == expected_snapshots;
 
         info!(
             "Reproducibility: {} ({} NewOrders -> {} snapshots, expected {})",
