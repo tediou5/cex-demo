@@ -161,16 +161,6 @@ impl Auditor {
         self.write_detailed_audit_reports(&audit_result, &audit_errors)
             .await?;
 
-        info!(
-            "Audit completed: {} (found {} issues)",
-            if audit_result.all_passed() {
-                "ALL PASSED"
-            } else {
-                "SOME FAILED"
-            },
-            audit_errors.len()
-        );
-
         Ok(audit_result)
     }
 
@@ -1143,16 +1133,6 @@ impl Auditor {
 
         writeln!(file, "CEX Demo Comprehensive Audit Report")?;
         writeln!(file, "====================================")?;
-        writeln!(file)?;
-        writeln!(
-            file,
-            "Overall Result: {}",
-            if result.all_passed() {
-                "✅ ALL PASSED"
-            } else {
-                "❌ SOME FAILED"
-            }
-        )?;
         writeln!(file)?;
 
         if !errors.is_empty() {

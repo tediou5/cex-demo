@@ -3,14 +3,14 @@ mod config;
 mod services;
 mod types;
 
+use crate::bus::EventBus;
+use crate::config::Config;
+use crate::services::{ApiService, Auditor, LedgerService, MarketDataService, MatchingEngine};
+use crate::types::AuditResult;
 use anyhow::Result;
 use std::fs;
 use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
-
-use crate::bus::EventBus;
-use crate::config::Config;
-use crate::services::{ApiService, Auditor, LedgerService, MarketDataService, MatchingEngine};
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -76,28 +76,7 @@ async fn main() -> Result<()> {
     // Run auditor
     info!("Starting audit process...");
     let auditor = Auditor::new(config.clone());
-    match auditor.run_audit().await {
-        Ok(audit_result) => {
-            info!("Audit completed");
-            if audit_result.all_passed() {
-                println!("✅ CEX Demo completed successfully - ALL AUDIT CHECKS PASSED");
-                println!("📊 Audit summary:");
-                audit_result.print_summary();
-            } else {
-                println!("❌ CEX Demo completed but AUDIT CHECKS FAILED");
-                println!("📊 Audit summary:");
-                audit_result.print_summary();
-                println!("Check logs/audit.txt for detailed audit results");
-            }
-        }
-        Err(e) => {
-            error!("Audit failed: {}", e);
-            println!("❌ CEX Demo completed but AUDIT FAILED: {}", e);
-        }
-    }
-
-    info!("CEX Demo finished");
-    Ok(())
+    auditor.run_audit().await.and_then(AuditResult::all_passed)
 }
 
 fn init_logging(config: &Config) -> Result<()> {
