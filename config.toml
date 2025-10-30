@@ -1,0 +1,29 @@
+[bus]
+capacity = 65536
+
+[symbol]
+name = "BTCUSDT"
+tick_size = 100        # 1 = 0.01 USDT
+lot_size = 1000        # 1 = 0.0001 BTC
+init_mid = 6000000     # 60,000.00 USDT
+levels_each_side = 50
+
+[fees]
+maker_bps = 0
+taker_bps = 0
+
+[test]
+seed = 20251029
+total_orders = 10000
+taker_accounts = 5
+maker_accounts = 5
+taker_ratio = 0.7
+
+[accounts.initial_balance]
+maker_btc = 1000000000000   # 10,000.0000 BTC per maker
+maker_usdt = 10000000000000 # 100,000,000.00 USDT per maker
+taker_btc = 100000000000    # 1,000.0000 BTC per taker
+taker_usdt = 1000000000000  # 10,000,000.00 USDT per taker
+
+[logging]
+level = "info"
